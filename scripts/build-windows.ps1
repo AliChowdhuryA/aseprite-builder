@@ -91,7 +91,15 @@ Write-Host "Configuring CMake with MSVC + Ninja..."
   -DSKIA_LIBRARY_DIR="$skiaLibDir" `
   -DSKIA_LIBRARY="$skiaLib" `
   -DENABLE_UPDATER=OFF `
-  -DENABLE_NEWS=OFF
+  -DENABLE_NEWS=OFF `
+  -DENABLE_OPENSSL=OFF `
+  -DENABLE_MBEDTLS=OFF `
+  -DENABLE_NETTLE=OFF `
+  -DENABLE_PCREPOSIX=OFF `
+  -DENABLE_PCRE2POSIX=OFF `
+  -DENABLE_ACL=OFF `
+  -DENABLE_XATTR=OFF `
+  -DUSE_TLS=OFF
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed with exit code $LASTEXITCODE" }
 
 Write-Host "Building Aseprite..."
@@ -117,6 +125,40 @@ if (-not (Test-Path $stagedExe) -or ((Get-Item $stagedExe).Length -le 0)) {
 }
 if (-not (Test-Path $stagedGuiXml)) {
   throw "Staged data/gui.xml is missing."
+}
+
+Write-Host "Checking DLL dependencies of $stagedExe..."
+$dumpbinOut = & dumpbin /dependents $stagedExe
+if ($LASTEXITCODE -ne 0) { throw "dumpbin /dependents failed with exit code $LASTEXITCODE" }
+
+$inDeps = $false
+$deps = @()
+foreach ($line in $dumpbinOut) {
+  if ($line -match 'Image has the following dependencies:') {
+    $inDeps = $true
+    continue
+  }
+  if ($inDeps) {
+    if ($line -match '^\s*Summary\b') { break }
+    $trimmed = $line.Trim()
+    if ($trimmed -match '^[^\s]+\.dll$') {
+      $deps += $trimmed
+    }
+  }
+}
+if ($deps.Count -eq 0) {
+  throw "dumpbin /dependents returned no DLL dependencies for '$stagedExe'."
+}
+Write-Host ("Discovered DLL dependencies: " + ($deps -join ", "))
+$unexpected = @()
+foreach ($dll in $deps) {
+  $sysPath = Join-Path "$env:SystemRoot\System32" $dll
+  if (-not (Test-Path $sysPath) -and ($dll -notmatch '^(api-ms-win|ext-ms-win)-')) {
+    $unexpected += $dll
+  }
+}
+if ($unexpected.Count -gt 0) {
+  throw ("Unexpected non-system DLL dependencies found: " + ($unexpected -join ", "))
 }
 
 $versionLabel = ($AsepriteRef -replace '^v', '') -replace '[^0-9A-Za-z._-]', '-'

@@ -52,7 +52,11 @@ build() {
     -DSKIA_LIBRARY="$ASEPRITE_SKIA_DIR/out/Release-x64/libskia.a" \
     -DENABLE_DESKTOP_INTEGRATION=ON \
     -DENABLE_UPDATER=OFF \
-    -DENABLE_NEWS=OFF
+    -DENABLE_NEWS=OFF \
+    -DENABLE_OPENSSL=OFF \
+    -DENABLE_MBEDTLS=OFF \
+    -DENABLE_NETTLE=OFF \
+    -DUSE_TLS=OFF
 
   cmake --build "$srcdir/build" --target aseprite --parallel
 }
