@@ -1,0 +1,89 @@
+# Maintainer: Self-compiled team builder
+# Driven by scripts/build-cachyos.sh (requires ASEPRITE_SRC_DIR and ASEPRITE_SKIA_DIR)
+
+pkgname=aseprite
+pkgver=1.3.18.6
+pkgrel=1
+pkgdesc="Animated sprite editor & pixel art tool (self-compiled from source)"
+arch=('x86_64')
+url="https://www.aseprite.org/"
+license=('LicenseRef-Aseprite-EULA')
+depends=(
+  'fontconfig'
+  'gcc-libs'
+  'glibc'
+  'hicolor-icon-theme'
+  'libglvnd'
+  'libwebp'
+  'libx11'
+  'libxcursor'
+  'libxi'
+  'libxrandr'
+)
+makedepends=('clang' 'cmake' 'ninja')
+options=('!debug' '!lto')
+source=()
+sha256sums=()
+
+build() {
+  if [[ -z "${ASEPRITE_SRC_DIR:-}" || ! -d "$ASEPRITE_SRC_DIR" ]]; then
+    echo "ERROR: ASEPRITE_SRC_DIR must point to the cloned Aseprite source directory." >&2
+    return 1
+  fi
+  if [[ -z "${ASEPRITE_SKIA_DIR:-}" || ! -d "$ASEPRITE_SKIA_DIR/out/Release-x64" ]]; then
+    echo "ERROR: ASEPRITE_SKIA_DIR must point to the extracted Skia directory." >&2
+    return 1
+  fi
+
+  # Precompiled aseprite/skia links against libstdc++, and Arch /etc/makepkg.conf
+  # injects GCC-only flags that break clang++.
+  export CC=clang
+  export CXX=clang++
+  unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+
+  cmake -B "$srcdir/build" -S "$ASEPRITE_SRC_DIR" -G Ninja \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_CXX_FLAGS="-stdlib=libstdc++" \
+    -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libstdc++" \
+    -DLAF_BACKEND=skia \
+    -DSKIA_DIR="$ASEPRITE_SKIA_DIR" \
+    -DSKIA_LIBRARY_DIR="$ASEPRITE_SKIA_DIR/out/Release-x64" \
+    -DSKIA_LIBRARY="$ASEPRITE_SKIA_DIR/out/Release-x64/libskia.a" \
+    -DENABLE_DESKTOP_INTEGRATION=ON \
+    -DENABLE_UPDATER=OFF \
+    -DENABLE_NEWS=OFF
+
+  cmake --build "$srcdir/build" --target aseprite --parallel
+}
+
+package() {
+  # Do NOT run `cmake --install` here: Aseprite's third_party/CMakeLists.txt
+  # includes bundled libraries (libarchive, fmt, tinyxml2, TinyEXIF, cmark)
+  # that would conflict with system packages under /usr/include and /usr/lib.
+  install -Dm755 "$srcdir/build/bin/aseprite" "$pkgdir/usr/bin/aseprite"
+
+  install -dm755 "$pkgdir/usr/share/aseprite"
+  cp -a "$srcdir/build/bin/data" "$pkgdir/usr/share/aseprite/data"
+
+  install -Dm644 "$ASEPRITE_SRC_DIR/src/desktop/linux/aseprite.desktop" \
+    "$pkgdir/usr/share/applications/aseprite.desktop"
+  install -Dm644 "$ASEPRITE_SRC_DIR/src/desktop/linux/mime/aseprite.xml" \
+    "$pkgdir/usr/share/mime/packages/aseprite.xml"
+  install -Dm755 "$ASEPRITE_SRC_DIR/src/desktop/linux/aseprite-thumbnailer" \
+    "$pkgdir/usr/bin/aseprite-thumbnailer"
+  install -Dm644 "$ASEPRITE_SRC_DIR/src/desktop/linux/gnome/aseprite.thumbnailer" \
+    "$pkgdir/usr/share/thumbnailers/aseprite.thumbnailer"
+
+  for size in 16 20 24 28 32 48 64 128 256; do
+    if [[ -f "$ASEPRITE_SRC_DIR/data/icons/ase${size}.png" ]]; then
+      install -Dm644 "$ASEPRITE_SRC_DIR/data/icons/ase${size}.png" \
+        "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/aseprite.png"
+    fi
+  done
+
+  install -Dm644 "$ASEPRITE_SRC_DIR/EULA.txt" \
+    "$pkgdir/usr/share/licenses/$pkgname/EULA.txt"
+  install -Dm644 "$ASEPRITE_SRC_DIR/docs/LICENSES.md" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSES.md"
+}
